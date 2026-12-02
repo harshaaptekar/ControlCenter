@@ -1,0 +1,87 @@
+:root {
+  font-family: system-ui, sans-serif;
+  color-scheme: light dark;
+  --ok: #16a34a;
+  --down: #dc2626;
+  --border: color-mix(in srgb, currentColor 15%, transparent);
+}
+
+body {
+  margin: 0;
+}
+
+.page {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 48px 24px;
+}
+
+.tagline {
+  opacity: 0.7;
+}
+
+.card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px 20px;
+  margin-top: 24px;
+}
+
+.card h2 {
+  margin: 0 0 8px;
+  font-size: 1rem;
+}
+
+.ok {
+  color: var(--ok);
+}
+
+.down {
+  color: var(--down);
+}
+
+.muted {
+  opacity: 0.7;
+  font-size: 0.875rem;
+}
+
+.playground {
+  display: grid;
+  gap: 12px;
+}
+
+.playground label {
+  display: grid;
+  gap: 4px;
+  font-size: 0.875rem;
+}
+
+.playground input,
+.playground textarea {
+  font: inherit;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+}
+
+.playground button {
+  justify-self: start;
+  font: inherit;
+  padding: 8px 16px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.playground button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.answer {
+  white-space: pre-wrap;
+  font-family: inherit;
+  margin: 16px 0 8px;
+}
