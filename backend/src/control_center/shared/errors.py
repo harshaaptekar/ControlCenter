@@ -8,6 +8,7 @@ validation errors and unknown routes into that shape. Crashes are handled by
 """
 
 from http import HTTPStatus
+from typing import ClassVar
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -22,6 +23,7 @@ class AppError(Exception):
 
     status: HTTPStatus = HTTPStatus.INTERNAL_SERVER_ERROR
     code: str = "internal_error"
+    headers: ClassVar[dict[str, str] | None] = None
 
     def __init__(self, message: str) -> None:
         super().__init__(message)
@@ -36,6 +38,17 @@ class NotFoundError(AppError):
 class AuthenticationError(AppError):
     status = HTTPStatus.UNAUTHORIZED
     code = "invalid_api_key"
+    headers: ClassVar[dict[str, str] | None] = {"www-authenticate": "Bearer"}  # auth scheme hint
+
+
+class PermissionDeniedError(AppError):
+    status = HTTPStatus.FORBIDDEN
+    code = "insufficient_scope"
+
+
+class ConflictError(AppError):
+    status = HTTPStatus.CONFLICT
+    code = "conflict"
 
 
 class InvalidRequestError(AppError):
@@ -63,14 +76,16 @@ class ProviderTimeoutError(AppError):
     code = "provider_timeout"
 
 
-def error_response(status: int, code: str, message: str) -> JSONResponse:
+def error_response(
+    status: int, code: str, message: str, headers: dict[str, str] | None = None
+) -> JSONResponse:
     body = {"error": {"code": code, "message": message, "request_id": current_request_id()}}
-    return JSONResponse(status_code=status, content=body)
+    return JSONResponse(status_code=status, content=body, headers=headers)
 
 
 async def _handle_app_error(_: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, AppError)
-    return error_response(exc.status, exc.code, exc.message)
+    return error_response(exc.status, exc.code, exc.message, exc.headers)
 
 
 async def _handle_http_error(_: Request, exc: Exception) -> JSONResponse:

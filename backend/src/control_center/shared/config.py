@@ -3,8 +3,10 @@
 from enum import StrEnum
 from functools import lru_cache
 
-from pydantic import SecretStr
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_DEV_PEPPER = "dev-only-pepper-change-me"
 
 
 class Environment(StrEnum):
@@ -34,6 +36,19 @@ class Settings(BaseSettings):
         "postgresql+asyncpg://control_center:control_center@localhost:5432/control_center"
     )
     valkey_url: str = "redis://localhost:6379/0"
+
+    # Secret mixed into every API key hash. If the database leaks, keys can't be brute-forced
+    # without it. Rotating it invalidates all keys.
+    api_key_pepper: SecretStr = SecretStr(_DEV_PEPPER)
+
+    @model_validator(mode="after")
+    def _require_real_secrets_in_prod(self) -> "Settings":
+        if (
+            self.environment is Environment.PROD
+            and self.api_key_pepper.get_secret_value() == _DEV_PEPPER
+        ):
+            raise ValueError("API_KEY_PEPPER must be set in production")
+        return self
 
 
 @lru_cache

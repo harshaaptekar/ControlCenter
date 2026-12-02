@@ -4,7 +4,7 @@
 
 Apps call **one API**. Control Center picks the model, caches repeat answers, enforces budgets, fails over when a provider is down, records every call so you can search and debug it, runs quality tests on every pull request, and gives agents a safe sandbox to run code.
 
-**Status:** 🚧 Milestone 1 (Gateway MVP) in progress — Step 2 of 5 done: OpenAI-compatible chat endpoint with streaming, Gemini provider.
+**Status:** 🚧 Milestone 1 (Gateway MVP) in progress — Step 3 of 5 done: OpenAI-compatible chat endpoint with streaming, Gemini provider, hashed API keys.
 
 ## Architecture (target)
 
@@ -37,9 +37,15 @@ Needs: Docker, [uv](https://docs.astral.sh/uv/), Node 22+.
 
 ```bash
 git clone https://github.com/<you>/control-center && cd control-center
-cp .env.example .env          # add GEMINI_API_KEY
-docker compose up --build     # or: make up
+cp .env.example .env          # add GEMINI_API_KEY and API_KEY_PEPPER
+docker compose up --build     # or: make up  (runs migrations automatically)
+
+# in a second terminal: create an app and an API key
+docker compose exec gateway control-center create-app demo
+docker compose exec gateway control-center create-key demo --name laptop
 ```
+
+The key (`cc_…`) is printed **once**. Paste it into the dashboard Playground, or use it from any SDK.
 
 | URL | What |
 |---|---|
@@ -54,7 +60,7 @@ Any OpenAI SDK works by changing only the base URL:
 ```python
 from openai import OpenAI
 
-client = OpenAI(base_url="http://localhost:8000/v1", api_key="unused-for-now")
+client = OpenAI(base_url="http://localhost:8000/v1", api_key="cc_...")
 stream = client.chat.completions.create(
     model="gemini-3.5-flash-lite",
     messages=[{"role": "user", "content": "Hello!"}],
@@ -67,7 +73,8 @@ for chunk in stream:
 Or with curl:
 
 ```bash
-curl -N http://localhost:8000/v1/chat/completions -H 'content-type: application/json' \
+curl -N http://localhost:8000/v1/chat/completions -H "authorization: Bearer $CC_KEY" \
+  -H 'content-type: application/json' \
   -d '{"model":"gemini-3.5-flash-lite","messages":[{"role":"user","content":"Hello!"}],"stream":true}'
 ```
 
@@ -76,11 +83,28 @@ Supported today: `model` (any `gemini-*`), `messages` (system/developer/user/ass
 `max_completion_tokens`, `stop`. Unsupported features (`tools`, `n > 1`) are rejected with a
 clear error instead of being silently ignored.
 
+### API keys
+
+| Command | What it does |
+|---|---|
+| `control-center create-app <slug>` | Create a client app (e.g. `docmate`) |
+| `control-center create-key <app> [--name] [--scopes chat embeddings] [--expires-days N]` | Create a key; shown once |
+| `control-center list-keys <app>` | Prefix, name, scopes, status |
+| `control-center revoke-key <key-id>` | Revoke immediately |
+
+Run them with `docker compose exec gateway control-center …`.
+
+- Keys are sent as `Authorization: Bearer <key>` (OpenAI SDKs) or `x-api-key: <key>` (Anthropic SDKs).
+- Only an HMAC-SHA256 hash (with a server-side pepper) and a short display prefix are stored.
+- Unknown, revoked and expired keys all get the same `401 invalid_api_key`; a key without the
+  needed scope gets `403 insufficient_scope`.
+
 ### How a chat request flows
 
 ```mermaid
 flowchart LR
-    C[Client<br/>OpenAI format] --> R[chat route]
+    C[Client<br/>OpenAI format] --> A[Auth dependency<br/>hash key → Postgres lookup]
+    A --> R[chat route]
     R --> T[OpenAITranslator<br/>to internal format]
     T --> REG[ProviderRegistry<br/>model → provider]
     REG --> P[GeminiProvider<br/>internal → Gemini REST]
@@ -109,16 +133,22 @@ backend/
   src/control_center/
     gateway/            # data plane: the API apps call
       api/              # routes: health, chat (/v1/chat/completions)
+      auth/             # ApiKeyAuthenticator, require_scope dependency
       domain/           # internal request/response format (vendor-neutral)
       providers/        # Provider (ABC) → GeminiProvider; ProviderRegistry
       translation/      # OpenAI wire format ⇄ internal format, SSE encoder
       middleware/       # RequestId, ErrorHandler
       app.py            # create_app() factory, shared HTTP client
+    control_api/
+      services/         # AppService, KeyService (control plane logic)
     shared/             # code used by every service
+      db/               # SQLAlchemy models, repositories, Alembic migrations
+      security/         # API key generation + hashing
       config.py         # typed settings from env vars
       errors.py         # one JSON error format
       request_context.py
-  tests/
+    cli.py              # `control-center` admin commands
+  tests/                # unit + integration (real Postgres) tests
 dashboard/              # React + TypeScript + Vite
   src/api/client.ts     # the only place that calls the backend
   src/components/       # GatewayStatus, Playground (live streaming demo)
@@ -134,7 +164,10 @@ docker-compose.yml  Makefile  .env.example
   errors (rate limit, bad model) still return proper HTTP status codes.
 - Tests never call real providers: a fake Gemini (`tests/fakes.py`) plugs in via
   `httpx.MockTransport`, and the official OpenAI SDK is used as a contract test.
-- Checks: `make check` runs ruff, mypy (strict), oxlint, tsc and pytest.
+- Checks: `make check` runs ruff, mypy (strict), oxlint, tsc and pytest. Integration tests
+  need Postgres (`docker compose up -d postgres`); the test database is created and migrated
+  automatically.
+- New migration: `cd backend && uv run alembic revision --autogenerate -m "what changed"`.
 
 ## Roadmap
 

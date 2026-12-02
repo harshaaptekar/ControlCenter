@@ -1,24 +1,33 @@
 # Local development stack. `docker compose up` (or `make up`) starts everything.
 # Code folders are mounted, so backend and dashboard reload on save.
 
+# Shared settings for every service built from the backend image (one image, many commands).
+x-backend: &backend
+  build: ./backend
+  image: control-center-backend
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    DATABASE_URL: postgresql+asyncpg://control_center:control_center@postgres:5432/control_center
+    VALKEY_URL: redis://valkey:6379/0
+  volumes:
+    - ./backend/src:/app/src
+
 services:
-  gateway:
-    build: ./backend
-    # Run as the host user so the bind-mounted ./backend/src is readable and any
-    # files written to it stay owned by you. Override with LOCAL_UID / LOCAL_GID in .env.
-    user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
-    command: uvicorn control_center.gateway.app:app --host 0.0.0.0 --port 8000 --reload --reload-dir /app/src
-    env_file:
-      - path: .env
-        required: false
-    environment:
-      DATABASE_URL: postgresql+asyncpg://control_center:control_center@postgres:5432/control_center
-      VALKEY_URL: redis://valkey:6379/0
-    ports: ["8000:8000"]
-    volumes:
-      - ./backend/src:/app/src
+  # Runs once, applies migrations, exits. The gateway waits for it to succeed.
+  migrate:
+    <<: *backend
+    command: control-center migrate
     depends_on:
       postgres: { condition: service_healthy }
+
+  gateway:
+    <<: *backend
+    command: uvicorn control_center.gateway.app:app --host 0.0.0.0 --port 8000 --reload --reload-dir /app/src
+    ports: ["8000:8000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
       valkey: { condition: service_healthy }
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"]

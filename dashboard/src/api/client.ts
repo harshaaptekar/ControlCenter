@@ -50,10 +50,10 @@ export class ApiClient {
   }
 
   /** Streams a chat completion; yields text pieces as they arrive, then usage. */
-  async *chatStream(model: string, prompt: string): AsyncGenerator<ChatEvent> {
+  async *chatStream(apiKey: string, model: string, prompt: string): AsyncGenerator<ChatEvent> {
     const response = await fetch(`${this.baseUrl}/v1/chat/completions`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
       body: JSON.stringify({
         model,
         messages: [{ role: 'user', content: prompt }],

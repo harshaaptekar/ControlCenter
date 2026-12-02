@@ -5,10 +5,10 @@ from typing import Any
 import openai
 import pytest
 from fastapi.testclient import TestClient
-from pydantic import SecretStr
 
 from control_center.gateway.app import create_app
-from control_center.shared.config import Environment, Settings
+from control_center.shared.config import Settings
+from tests.conftest import Seeder
 from tests.fakes import FakeGemini
 
 MODEL = "gemini-test"
@@ -21,11 +21,14 @@ def fake() -> FakeGemini:
 
 
 @pytest.fixture
-def client(fake: FakeGemini) -> Iterator[TestClient]:
-    settings = Settings(
-        environment=Environment.TEST, gemini_api_key=SecretStr("test-key"), _env_file=None
-    )
-    with TestClient(create_app(settings, http_transport=fake.transport)) as test_client:
+def api_key(seed: Seeder) -> str:
+    return seed.key()[1]
+
+
+@pytest.fixture
+def client(fake: FakeGemini, settings: Settings, api_key: str) -> Iterator[TestClient]:
+    app = create_app(settings, http_transport=fake.transport)
+    with TestClient(app, headers={"authorization": f"Bearer {api_key}"}) as test_client:
         yield test_client
 
 
@@ -101,9 +104,9 @@ def test_developer_role_and_content_parts_are_translated(
 
 
 @pytest.fixture
-def sdk(client: TestClient) -> openai.OpenAI:
+def sdk(client: TestClient, api_key: str) -> openai.OpenAI:
     # TestClient is an httpx.Client, so the SDK talks to our app in-process.
-    return openai.OpenAI(base_url="http://testserver/v1", api_key="unused", http_client=client)
+    return openai.OpenAI(base_url="http://testserver/v1", api_key=api_key, http_client=client)
 
 
 def test_openai_sdk_non_streaming(sdk: openai.OpenAI) -> None:
